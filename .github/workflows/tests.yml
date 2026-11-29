@@ -1,0 +1,58 @@
+name: Phase 1 checks
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: social_intelligence
+          MYSQL_USER: osint
+          MYSQL_PASSWORD: testing-password
+          MYSQL_ROOT_PASSWORD: testing-root-password
+        ports: ["3306:3306"]
+        options: --health-cmd="mysqladmin ping --silent" --health-interval=10s --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd="redis-cli ping" --health-interval=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_mysql, pdo_sqlite, mbstring, intl
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies (Laravel 11 local development constraint)
+        run: composer install --no-interaction --prefer-dist --no-security-blocking
+      - run: npm ci
+      - name: Configure test environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+        env:
+          DB_PORT: 3306
+      - run: php artisan test
+      - run: php vendor/bin/pint --test
+      - run: npm run build
+      - name: MySQL 8 and Redis integration smoke
+        env:
+          APP_ENV: local
+          DEMO_MODE: 'true'
+          SMOKE_EXPECT_DEMO: 'true'
+          DB_PORT: 3306
+          DB_PASSWORD: testing-password
+          QUEUE_CONNECTION: redis
+        run: |
+          php artisan migrate --seed --force
+          php artisan tinker --execute='App\Jobs\QueueHealthCheck::dispatch();'
+          php artisan queue:work redis --stop-when-empty --tries=1
+          php artisan tinker --execute='if (Illuminate\Support\Facades\Cache::get("queue_health")["status"] !== "ok") { throw new RuntimeException("Worker failed"); }'
+          php artisan serve --host=127.0.0.1 --port=8000 > /tmp/osint-server.log 2>&1 &
+          for attempt in $(seq 1 20); do curl -sf http://127.0.0.1:8000/up && break || sleep 1; done
+          node scripts/http-smoke.mjs

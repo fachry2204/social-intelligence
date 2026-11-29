@@ -1,0 +1,57 @@
+<?php
+
+use App\Http\Controllers\AuthController;
+use App\Http\Controllers\DiscoveryController;
+use App\Http\Controllers\DomainLookupController;
+use App\Http\Controllers\IntelligenceController;
+use App\Http\Controllers\PublicProjectController;
+use App\Http\Controllers\SocialIntegrationController;
+use App\Http\Controllers\WorldEarthquakeController;
+use App\Http\Controllers\WorldNewsController;
+use Illuminate\Support\Facades\Route;
+
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
+Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:login');
+Route::get('/login', fn () => view('app'))->name('login');
+Route::get('/oauth/{platform}/callback', [SocialIntegrationController::class, 'callback'])->middleware(['auth:sanctum', 'throttle:api'])->whereIn('platform', ['instagram', 'threads']);
+Route::middleware(['auth:sanctum', 'throttle:api'])->prefix('api')->group(function () {
+    Route::post('/connections/{platform}/authorize', [SocialIntegrationController::class, 'start'])->whereIn('platform', ['instagram', 'threads']);
+    Route::post('/connections/{connection}/sync', [SocialIntegrationController::class, 'synchronize'])->whereNumber('connection');
+    Route::get('/openapi', fn () => response()->file(base_path('docs/openapi.json'), ['Content-Type' => 'application/json']));
+    Route::get('/integration-guide', fn () => response()->file(base_path('docs/REAL_DATA_SETUP.md'), ['Content-Type' => 'text/plain; charset=UTF-8']));
+    Route::get('/user', [AuthController::class, 'user']);
+    Route::post('/logout', [AuthController::class, 'logout']);
+    Route::patch('/settings', [AuthController::class, 'settings']);
+    Route::get('/dashboard', [IntelligenceController::class, 'dashboard']);
+    Route::get('/projects/{project}/domain-lookups', [DomainLookupController::class, 'index'])->whereNumber('project');
+    Route::post('/projects/{project}/domain-lookups', [DomainLookupController::class, 'store'])->whereNumber('project')->middleware('throttle:10,1');
+    Route::get('/projects', [IntelligenceController::class, 'projects']);
+    Route::get('/discovery/social', [DiscoveryController::class, 'social']);
+    Route::post('/discovery/social/search', [DiscoveryController::class, 'searchSocial'])->middleware('throttle:10,1');
+    Route::get('/discovery/world-earthquakes', WorldEarthquakeController::class);
+    Route::get('/discovery/world-news', WorldNewsController::class);
+    Route::get('/discovery/news', [DiscoveryController::class, 'news']);
+    Route::get('/discovery/news/articles/{article}', [DiscoveryController::class, 'newsArticle'])->whereNumber('article')->middleware('throttle:30,1');
+    Route::post('/discovery/news/refresh', [DiscoveryController::class, 'refreshNews'])->middleware('throttle:10,1');
+    Route::get('/discovery/news/collections', [DiscoveryController::class, 'newsHistory']);
+    Route::get('/discovery/news/collections/{collection}', [DiscoveryController::class, 'newsCollection'])->whereNumber('collection');
+    Route::post('/discovery/news/collections/{collection}/resume', [DiscoveryController::class, 'resumeNews'])->whereNumber('collection')->middleware('throttle:10,1');
+    Route::get('/discovery/hot', [DiscoveryController::class, 'hot']);
+    Route::get('/public-sources', [PublicProjectController::class, 'sources']);
+    Route::get('/public-import-template', [PublicProjectController::class, 'template']);
+    Route::post('/projects', [PublicProjectController::class, 'save']);
+    Route::patch('/projects/{project}', [PublicProjectController::class, 'save'])->whereNumber('project');
+    Route::post('/projects/{project}/collect', [PublicProjectController::class, 'collect'])->whereNumber('project');
+    Route::get('/projects/{project}/collections', [PublicProjectController::class, 'jobs'])->whereNumber('project');
+    Route::post('/projects/{project}/import', [PublicProjectController::class, 'import'])->whereNumber('project');
+    Route::get('/mentions', [IntelligenceController::class, 'mentions']);
+    Route::get('/mentions/{type}/{id}', [IntelligenceController::class, 'detail'])->whereNumber('id');
+    Route::get('/connections', [IntelligenceController::class, 'connections']);
+    Route::get('/alerts', [IntelligenceController::class, 'alerts']);
+    Route::patch('/alerts/{alert}/read', [IntelligenceController::class, 'readAlert']);
+    Route::get('/reports', [IntelligenceController::class, 'reports']);
+    Route::get('/accounts', [IntelligenceController::class, 'accounts']);
+    Route::get('/system', [IntelligenceController::class, 'system']);
+    Route::post('/system/queue-check', [IntelligenceController::class, 'queueCheck']);
+});
+Route::get('/{path?}', fn () => view('app'))->where('path', '^(?!api(?:/|$)|sanctum(?:/|$)).*');

@@ -1,0 +1,2 @@
+# Only public/ may be served by Apache. Prevent exposing the repository or .env.
+Require all denied
